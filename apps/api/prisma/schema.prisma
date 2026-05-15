@@ -1,0 +1,932 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["fullTextSearch", "postgresqlExtensions"]
+  binaryTargets   = ["native", "linux-musl"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// ENUMS
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+enum UserRole {
+  GUEST
+  HOST
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum UserVerificationStatus {
+  UNVERIFIED
+  EMAIL_VERIFIED
+  PHONE_VERIFIED
+  FULLY_VERIFIED
+}
+
+enum PropertyStatus {
+  DRAFT
+  PENDING_REVIEW
+  PUBLISHED
+  UNPUBLISHED
+  SUSPENDED
+  REJECTED
+}
+
+enum BookingStatus {
+  PENDING
+  PRE_AUTHORIZED
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  REFUNDED
+  PARTIALLY_REFUNDED
+  DISPUTED
+  NO_SHOW
+}
+
+enum PaymentStatus {
+  PENDING
+  REQUIRES_ACTION
+  PROCESSING
+  AUTHORIZED
+  CAPTURED
+  PARTIALLY_REFUNDED
+  REFUNDED
+  FAILED
+  DISPUTED
+}
+
+enum PayoutStatus {
+  PENDING
+  IN_TRANSIT
+  PAID
+  FAILED
+  CANCELLED
+}
+
+enum ReviewStatus {
+  PENDING
+  PUBLISHED
+  HIDDEN
+  REMOVED_BY_ADMIN
+}
+
+enum CancellationPolicy {
+  FLEXIBLE
+  MODERATE
+  STRICT
+  SUPER_STRICT
+}
+
+enum DisputeStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED_HOST
+  RESOLVED_GUEST
+  RESOLVED_SPLIT
+  CANCELLED
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+  PUSH
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// USER
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+model User {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  email              String                 @unique
+  phone              String?
+  passwordHash       String?
+  role               UserRole               @default(GUEST)
+  verificationStatus UserVerificationStatus @default(UNVERIFIED)
+  isSuperhost        Boolean                @default(false)
+  isVerified         Boolean                @default(false)
+  isEmailVerified    Boolean                @default(false)
+  isPhoneVerified    Boolean                @default(false)
+  lastLoginAt        DateTime?
+  failedLoginAttempts Int                   @default(0)
+  lockedUntil        DateTime?
+  twoFactorEnabled   Boolean                @default(false)
+
+  profile                 Profile?
+  identities              Identity[]
+  ownedProperties         Property[]         @relation("PropertyOwner")
+  bookingsAsGuest         Booking[]          @relation("BookingGuest")
+  reviewsReceived         Review[]           @relation("ReviewTarget")
+  reviewsAuthored         Review[]           @relation("ReviewAuthor")
+  conversationsAsOwner    Conversation[]     @relation("ConversationOwner")
+  conversationsAsParticipant Conversation[]   @relation("ConversationParticipant")
+  messages                Message[]
+  wishlists               Wishlist[]
+  notifications           Notification[]
+  notificationPreference  NotificationPreference?
+  paymentMethods          PaymentMethod[]
+  payoutMethods           PayoutMethod[]
+  payouts                 Payout[]
+  reportsCreated          Report[]           @relation("ReportAuthor")
+  reportsTargeted         Report[]           @relation("ReportTarget")
+  moderationActions       ModerationAction[] @relation("Moderator")
+  auditLogs               AuditLog[]
+  searchQueries           SearchQuery[]
+
+  deletedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([email])
+  @@index([role])
+  @@index([verificationStatus])
+  @@index([deletedAt])
+  @@map("users")
+}
+
+model Profile {
+  id                  String   @id @default(uuid()) @db.Uuid
+  userId              String   @unique @db.Uuid
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  firstName           String
+  lastName            String
+  displayName         String?
+  bio                 String?
+  tagline             String?
+  avatarUrl           String?
+  bannerUrl           String?
+
+  language            String   @default("fr")
+  currency            String   @default("XOF")
+  timezone            String   @default("Africa/Dakar")
+
+  street              String?
+  city                String?
+  stateProvince       String?
+  zipCode             String?
+  country             String   @default("SN")
+
+  hostedSince         DateTime?
+  isSuperhost         Boolean  @default(false)
+  responseRate        Float?
+  responseTimeMinutes Int?
+  totalReviews        Int      @default(0)
+  totalProperties     Int      @default(0)
+  totalBookings       Int      @default(0)
+  totalTrips          Int      @default(0)
+  averageRating       Float?
+  hasEmailVerified    Boolean  @default(false)
+  hasPhoneVerified    Boolean  @default(false)
+  hasIdentityVerified Boolean  @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([city, country])
+  @@index([averageRating])
+  @@map("profiles")
+}
+
+model Identity {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider   String
+  providerId String
+  email      String?
+  avatarUrl  String?
+  rawProfile Json?
+
+  createdAt  DateTime @default(now())
+
+  @@unique([provider, providerId])
+  @@index([userId])
+  @@map("identities")
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// PROPERTY
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+model Property {
+  id          String         @id @default(uuid()) @db.Uuid
+  ownerId     String         @db.Uuid
+  owner       User           @relation("PropertyOwner", fields: [ownerId], references: [id])
+  status      PropertyStatus @default(DRAFT)
+  slug        String         @unique
+
+  title       String
+  description String         @db.Text
+  propertyType String
+  roomType    String
+
+  maxGuests   Int
+  bedrooms    Int
+  beds        Int
+  bathrooms   Int
+
+  address     String
+  apartment   String?
+  city        String
+  stateProvince String?
+  zipCode     String?
+  country     String         @default("SN")
+  lat         Float?
+  lng         Float?
+
+  basePrice          Decimal       @db.Decimal(10, 2)
+  currency           String        @default("XOF")
+  cleaningFee        Decimal?      @db.Decimal(10, 2)
+  securityDeposit    Decimal?      @db.Decimal(10, 2)
+  weekendPrice       Decimal?      @db.Decimal(10, 2)
+  weeklyDiscount     Decimal?      @db.Decimal(5, 2)
+  monthlyDiscount    Decimal?      @db.Decimal(5, 2)
+  minNights          Int           @default(1)
+  maxNights          Int?
+
+  cancellationPolicy CancellationPolicy @default(FLEXIBLE)
+  instantBook        Boolean    @default(false)
+  selfCheckIn        Boolean    @default(false)
+  checkInTime        String     @default("15:00")
+  checkOutTime       String     @default("11:00")
+  allowPets          Boolean    @default(false)
+  allowSmoking       Boolean    @default(false)
+  allowParties       Boolean    @default(false)
+  allowChildren      Boolean    @default(true)
+  houseRules         String?    @db.Text
+
+  ratingAvg      Float?
+  reviewCount    Int      @default(0)
+  viewsCount     Int      @default(0)
+  bookingCount   Int      @default(0)
+  wishlistCount  Int      @default(0)
+
+  media          PropertyMedia[]
+  amenities      PropertyAmenity[]
+  availability   Availability[]
+  seasonalPricing SeasonalPricing[]
+  bookings       Booking[]
+  reviews        Review[]
+  wishlistItems  WishlistItem[]
+  conversations  Conversation[]
+  reports        Report[]
+
+  publishedAt  DateTime?
+  lastBookedAt DateTime?
+  deletedAt    DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([ownerId])
+  @@index([slug])
+  @@index([status])
+  @@index([city, country])
+  @@index([propertyType])
+  @@index([basePrice])
+  @@index([ratingAvg])
+  @@index([deletedAt])
+  @@map("properties")
+}
+
+model PropertyMedia {
+  id         String   @id @default(uuid()) @db.Uuid
+  propertyId String   @db.Uuid
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  url        String
+  blurHash   String?
+  alt        String?
+  width      Int?
+  height     Int?
+  size       Int?
+  mimeType   String
+  isCover    Boolean  @default(false)
+  sortOrder  Int      @default(0)
+  isVideo    Boolean  @default(false)
+
+  createdAt  DateTime @default(now())
+
+  @@index([propertyId])
+  @@index([propertyId, isCover])
+  @@map("property_media")
+}
+
+model Amenity {
+  id         String   @id @default(uuid()) @db.Uuid
+  name       String   @unique
+  nameFr     String?
+  icon       String?
+  category   String?
+
+  properties PropertyAmenity[]
+  createdAt  DateTime @default(now())
+
+  @@index([category])
+  @@map("amenities")
+}
+
+model PropertyAmenity {
+  propertyId String   @db.Uuid
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  amenityId  String   @db.Uuid
+  amenity    Amenity  @relation(fields: [amenityId], references: [id], onDelete: Cascade)
+
+  @@id([propertyId, amenityId])
+  @@map("property_amenities")
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// AVAILABILITY
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+model Availability {
+  id          String   @id @default(uuid()) @db.Uuid
+  propertyId  String   @db.Uuid
+  property    Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  date        DateTime @db.Date
+  isAvailable Boolean  @default(true)
+  price       Decimal? @db.Decimal(10, 2)
+  minNights   Int?
+  notes       String?
+  source      String   @default("manual")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([propertyId, date])
+  @@index([propertyId, date, isAvailable])
+  @@index([date, isAvailable])
+  @@map("availability")
+}
+
+model SeasonalPricing {
+  id         String   @id @default(uuid()) @db.Uuid
+  propertyId String   @db.Uuid
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  name       String
+  startDate  DateTime @db.Date
+  endDate    DateTime @db.Date
+  price      Decimal  @db.Decimal(10, 2)
+  minNights  Int?     @default(1)
+  isActive   Boolean  @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([propertyId, startDate, endDate, isActive])
+  @@map("seasonal_pricing")
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// BOOKING
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+model Booking {
+  id              String        @id @default(uuid()) @db.Uuid
+  propertyId      String        @db.Uuid
+  property        Property      @relation(fields: [propertyId], references: [id])
+  guestId         String        @db.Uuid
+  guest           User          @relation("BookingGuest", fields: [guestId], references: [id])
+  status          BookingStatus @default(PENDING)
+  bookingCode     String        @unique
+
+  checkIn         DateTime      @db.Date
+  checkOut        DateTime      @db.Date
+  guestsCount     Int           @default(1)
+  nightsCount     Int
+
+  nightlyPrice    Decimal       @db.Decimal(10, 2)
+  cleaningFee     Decimal?      @db.Decimal(10, 2)
+  serviceFee      Decimal       @db.Decimal(10, 2)
+  taxesAmount     Decimal?      @db.Decimal(10, 2)
+  subtotal        Decimal       @db.Decimal(10, 2)
+  totalAmount     Decimal       @db.Decimal(10, 2)
+  currency        String        @default("XOF")
+  discountAmount  Decimal?      @db.Decimal(10, 2)
+  discountCode    String?
+
+  cancelledAt     DateTime?
+  cancelledBy     String?
+  cancellationReason String?    @db.Text
+  refundAmount    Decimal?      @db.Decimal(10, 2)
+  cancellationPolicy CancellationPolicy
+
+  confirmedAt     DateTime?
+  hostMessage     String?       @db.Text
+  completedAt     DateTime?
+  guestMessage    String?       @db.Text
+
+  conversations   Conversation[]
+  payment         Payment?
+  review          Review?
+  dispute         Dispute?
+
+  deletedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([propertyId, checkIn, checkOut, status])
+  @@index([guestId, status])
+  @@index([bookingCode])
+  @@index([status, createdAt])
+  @@index([deletedAt])
+  @@map("bookings")
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// PAYMENT
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+model Payment {
+  id              String        @id @default(uuid()) @db.Uuid
+  bookingId       String        @unique @db.Uuid
+  booking         Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  status          PaymentStatus @default(PENDING)
+  type            String        @default("booking")
+
+  stripePaymentIntentId String?  @unique
+  stripeChargeId        String?
+  stripeRefundId        String?
+  stripeTransferId      String?
+  stripeDisputeId       String?
+
+  paymentMethodId String?   @db.Uuid
+  paymentMethod   PaymentMethod? @relation(fields: [paymentMethodId], references: [id])
+  paymentMethodType String?
+
+  amount          Decimal       @db.Decimal(12, 2)
+  currency        String        @default("XOF")
+  fee             Decimal       @db.Decimal(12, 2)
+  netAmount       Decimal       @db.Decimal(12, 2)
+  refundAmount    Decimal?      @db.Decimal(12, 2)
+
+  authorizedAt    DateTime?
+  capturedAt      DateTime?
+  refundedAt      DateTime?
+  failedAt        DateTime?
+  failureReason   String?       @db.Text
+
+  metadata        Json?
+  idempotencyKey  String?       @unique
+
+  deletedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([stripePaymentIntentId])
+  @@index([status, createdAt])
+  @@map("payments")
+}
+
+model PaymentMethod {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @db.Uuid
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type            String
+  provider        String?
+
+  last4           String?
+  brand           String?
+  expMonth        Int?
+  expYear         Int?
+  stripeMethodId  String?  @unique
+  stripeCustomerId String?
+
+  isDefault       Boolean  @default(false)
+  isExpired       Boolean  @default(false)
+  billingDetails  Json?
+  payments        Payment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@map("payment_methods")
+}
+
+model PayoutMethod {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @db.Uuid
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type            String
+  isDefault       Boolean  @default(false)
+
+  bankName        String?
+  accountNumber   String?
+  accountName     String?
+  iban            String?
+  swift           String?
+  phoneNumber     String?
+  network         String?
+  stripeAccountId String?  @unique
+  isVerified      Boolean  @default(false)
+  payouts         Payout[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@map("payout_methods")
+}
+
+model Payout {
+  id              String     @id @default(uuid()) @db.Uuid
+  userId          String     @db.Uuid
+  user            User       @relation(fields: [userId], references: [id])
+  payoutMethodId  String     @db.Uuid
+  payoutMethod    PayoutMethod @relation(fields: [payoutMethodId], references: [id])
+  status          PayoutStatus @default(PENDING)
+
+  bookingIds      String[]
+  amount          Decimal    @db.Decimal(12, 2)
+  currency        String     @default("XOF")
+  fee             Decimal?   @db.Decimal(12, 2)
+  netAmount       Decimal    @db.Decimal(12, 2)
+  stripeTransferId String?   @unique
+  stripePayoutId  String?
+  transactionRef  String?
+  providerResponse Json?
+
+  periodStart     DateTime
+  periodEnd       DateTime
+  requestedAt     DateTime   @default(now())
+  processedAt     DateTime?
+  completedAt     DateTime?
+  failedReason    String?    @db.Text
+  isAutomatic     Boolean    @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, status])
+  @@index([requestedAt])
+  @@map("payouts")
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// REVIEW
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+model Review {
+  id          String       @id @default(uuid()) @db.Uuid
+  bookingId   String       @unique @db.Uuid
+  booking     Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  authorId    String       @db.Uuid
+  author      User         @relation("ReviewAuthor", fields: [authorId], references: [id])
+  targetId    String       @db.Uuid
+  target      User         @relation("ReviewTarget", fields: [targetId], references: [id])
+  propertyId  String?      @db.Uuid
+  property    Property?    @relation(fields: [propertyId], references: [id])
+  reviewType  String
+  status      ReviewStatus @default(PENDING)
+  moderatedBy String?      @db.Uuid
+  moderatedAt DateTime?
+  moderationReason String? @db.Text
+
+  accuracy        Int?
+  communication   Int?
+  cleanliness     Int?
+  location        Int?
+  checkIn         Int?
+  value           Int?
+  overallRating   Int
+
+  title         String?
+  comment       String     @db.Text
+  hostReply     String?    @db.Text
+  hostRepliedAt DateTime?
+  isPublished   Boolean    @default(false)
+  publishedAt   DateTime?
+
+  deletedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([propertyId, status])
+  @@index([targetId, status])
+  @@index([authorId])
+  @@index([overallRating])
+  @@index([deletedAt])
+  @@map("reviews")
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// MESSAGING
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+model Conversation {
+  id            String    @id @default(uuid()) @db.Uuid
+  propertyId    String?   @db.Uuid
+  property      Property? @relation(fields: [propertyId], references: [id])
+  bookingId     String?   @db.Uuid
+  booking       Booking?  @relation(fields: [bookingId], references: [id])
+
+  ownerId       String    @db.Uuid
+  owner         User      @relation("ConversationOwner", fields: [ownerId], references: [id])
+  participantId String    @db.Uuid
+  participant   User      @relation("ConversationParticipant", fields: [participantId], references: [id])
+
+  lastMessageAt DateTime?
+  lastMessageContent String? @db.Text
+  lastMessageSenderId String? @db.Uuid
+
+  ownerUnreadCount       Int @default(0)
+  participantUnreadCount Int @default(0)
+
+  messages      Message[]
+  deletedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([ownerId, lastMessageAt])
+  @@index([participantId, lastMessageAt])
+  @@index([propertyId])
+  @@index([deletedAt])
+  @@map("conversations")
+}
+
+model Message {
+  id              String       @id @default(uuid()) @db.Uuid
+  conversationId  String       @db.Uuid
+  conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId        String       @db.Uuid
+  sender          User         @relation(fields: [senderId], references: [id])
+  content         String       @db.Text
+  messageType     String       @default("text")
+
+  readAt          DateTime?
+  deliveredAt     DateTime?
+  isEdited        Boolean      @default(false)
+  editedAt        DateTime?
+  editHistory     Json?
+
+  deletedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+  @@map("messages")
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// WISHLIST
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+model Wishlist {
+  id        String        @id @default(uuid()) @db.Uuid
+  userId    String        @db.Uuid
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  isPublic  Boolean       @default(false)
+  items     WishlistItem[]
+
+  deletedAt DateTime?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([userId])
+  @@map("wishlists")
+}
+
+model WishlistItem {
+  id          String   @id @default(uuid()) @db.Uuid
+  wishlistId  String   @db.Uuid
+  wishlist    Wishlist @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
+  propertyId  String   @db.Uuid
+  property    Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  note        String?
+  addedAt     DateTime @default(now())
+
+  @@unique([wishlistId, propertyId])
+  @@index([wishlistId])
+  @@map("wishlist_items")
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// NOTIFICATION
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+model Notification {
+  id          String               @id @default(uuid()) @db.Uuid
+  userId      String               @db.Uuid
+  user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type        String
+  channel     NotificationChannel  @default(IN_APP)
+  priority    String               @default("NORMAL")
+
+  title       String
+  body        String               @db.Text
+  data        Json?
+  actionUrl   String?
+
+  readAt      DateTime?
+  clickedAt   DateTime?
+  sentAt      DateTime?
+  deliveredAt DateTime?
+
+  createdAt   DateTime             @default(now())
+
+  @@index([userId, readAt, createdAt])
+  @@index([type])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id                     String   @id @default(uuid()) @db.Uuid
+  userId                 String   @unique @db.Uuid
+  user                   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  bookingUpdatesEmail    Boolean  @default(true)
+  bookingUpdatesSms      Boolean  @default(false)
+  bookingUpdatesPush     Boolean  @default(true)
+  messageEmail           Boolean  @default(false)
+  messagePush            Boolean  @default(true)
+  marketingEmail         Boolean  @default(false)
+  promotionalEmail       Boolean  @default(true)
+  digestFrequency        String   @default("daily")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("notification_preferences")
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// ADMIN / MODERATION
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+model Report {
+  id               String       @id @default(uuid()) @db.Uuid
+  reporterId       String       @db.Uuid
+  reporter         User         @relation("ReportAuthor", fields: [reporterId], references: [id])
+  targetUserId     String?      @db.Uuid
+  targetUser       User?        @relation("ReportTarget", fields: [targetUserId], references: [id])
+  targetPropertyId String?      @db.Uuid
+  targetProperty   Property?    @relation(fields: [targetPropertyId], references: [id])
+  targetBookingId  String?      @db.Uuid
+  targetMessageId  String?      @db.Uuid
+
+  reason           String
+  description      String       @db.Text
+  status           String       @default("OPEN")
+  severity         String       @default("medium")
+
+  reviewedBy       String?      @db.Uuid
+  reviewedAt       DateTime?
+  resolution       String?      @db.Text
+  actionTaken      String?
+
+  deletedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, severity])
+  @@index([targetPropertyId])
+  @@index([createdAt])
+  @@map("reports")
+}
+
+model ModerationAction {
+  id               String   @id @default(uuid()) @db.Uuid
+  moderatorId      String   @db.Uuid
+  moderator        User     @relation("Moderator", fields: [moderatorId], references: [id])
+  actionType       String
+  targetUserId     String?  @db.Uuid
+  targetPropertyId String?  @db.Uuid
+  targetBookingId  String?  @db.Uuid
+  targetReviewId   String?  @db.Uuid
+
+  reason           String   @db.Text
+  details          Json?
+  duration         Int?
+
+  createdAt        DateTime @default(now())
+
+  @@index([moderatorId])
+  @@index([actionType, createdAt])
+  @@map("moderation_actions")
+}
+
+model Dispute {
+  id          String        @id @default(uuid()) @db.Uuid
+  bookingId   String        @unique @db.Uuid
+  booking     Booking       @relation(fields: [bookingId], references: [id])
+  raisedBy    String
+  status      DisputeStatus @default(OPEN)
+  reason      String
+  description String        @db.Text
+
+  evidenceUrls String[]
+  guestStatement String?    @db.Text
+  hostStatement  String?    @db.Text
+
+  resolvedBy  String?       @db.Uuid
+  resolvedAt  DateTime?
+  resolution  String?       @db.Text
+  outcome     String?
+  refundAmount Decimal?     @db.Decimal(10, 2)
+
+  deletedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([bookingId])
+  @@map("disputes")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String?  @db.Uuid
+  user        User?    @relation(fields: [userId], references: [id])
+  action      String
+  entityType  String
+  entityId    String?  @db.Uuid
+  before      Json?
+  after       Json?
+  metadata    Json?
+
+  createdAt   DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([action, createdAt])
+  @@map("audit_logs")
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// SEARCH / CONFIG
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+model SearchQuery {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String?  @db.Uuid
+  user              User?    @relation(fields: [userId], references: [id])
+  sessionId         String?
+  query             String?  @db.Text
+  filters           Json?
+  resultCount       Int?
+  clickedPropertyId String?  @db.Uuid
+  hasBooked         Boolean  @default(false)
+
+  createdAt         DateTime @default(now())
+
+  @@index([userId])
+  @@index([createdAt])
+  @@map("search_queries")
+}
+
+model FeatureFlag {
+  id          String   @id @default(uuid()) @db.Uuid
+  key         String   @unique
+  description String?
+  enabled     Boolean  @default(false)
+  rules       Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("feature_flags")
+}
+
+model SystemConfig {
+  id          String   @id @default(uuid()) @db.Uuid
+  key         String   @unique
+  value       Json
+  description String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("system_configs")
+}
+
+model DiscountCode {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  type        String
+  value       Decimal  @db.Decimal(10, 2)
+  maxUses     Int?
+  usedCount   Int      @default(0)
+  maxUsesPerUser Int?  @default(1)
+  minAmount   Decimal? @db.Decimal(10, 2)
+  maxDiscount Decimal? @db.Decimal(10, 2)
+  startDate   DateTime
+  endDate     DateTime
+  isActive    Boolean  @default(true)
+  firstBookingOnly Boolean @default(false)
+  applicableProperties String[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([code])
+  @@index([isActive, startDate, endDate])
+  @@map("discount_codes")
+}

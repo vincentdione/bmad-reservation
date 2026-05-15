@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.next/
+.turbo/
+.turbo/cache/
+*.tsbuildinfo
+.env
+.env.local
+.env.production
+*.log
+.DS_Store
+coverage/
+test-results/
+.tmp/
+next-env.d.ts
+apps/api/src/**/*.js
