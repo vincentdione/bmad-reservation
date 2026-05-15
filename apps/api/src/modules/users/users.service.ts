@@ -21,7 +21,7 @@ export class UsersService {
       300,
     );
     if (!user) throw new NotFoundException('Utilisateur introuvable');
-    const { passwordHash, ...rest } = user;
+    const { passwordHash, ...rest } = user as any;
     return rest;
   }
 

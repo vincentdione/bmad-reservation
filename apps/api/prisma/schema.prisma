@@ -82,6 +82,11 @@ enum CancellationPolicy {
   SUPER_STRICT
 }
 
+enum PaymentOption {
+  PAY_NOW
+  PAY_ON_ARRIVAL
+}
+
 enum DisputeStatus {
   OPEN
   UNDER_REVIEW
@@ -422,10 +427,14 @@ model Booking {
   completedAt     DateTime?
   guestMessage    String?       @db.Text
 
+  paymentOption   PaymentOption?
+
   conversations   Conversation[]
   payment         Payment?
   review          Review?
   dispute         Dispute?
+  transaction     Transaction?
+  modifications   BookingModification[]
 
   deletedAt DateTime?
   createdAt DateTime @default(now())
@@ -929,4 +938,58 @@ model DiscountCode {
   @@index([code])
   @@index([isActive, startDate, endDate])
   @@map("discount_codes")
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// TRANSACTION
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+model Transaction {
+  id               String   @id @default(uuid()) @db.Uuid
+  bookingId        String   @unique @db.Uuid
+  booking          Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  type             String   // WAVE, ORANGE_MONEY, FREE_MONEY, BANK_CARD, PAY_ON_SITE
+  status           String   // PENDING, COMPLETED, FAILED, REFUNDED
+  amount           Decimal  @db.Decimal(12, 2)
+  currency         String   @default("XOF")
+  reference        String?  // transaction reference from provider
+  phoneNumber      String?
+  providerResponse Json?
+
+  paidAt           DateTime?
+  failedAt         DateTime?
+  failureReason    String?  @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([bookingId])
+  @@index([type, status])
+  @@map("transactions")
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// BOOKING MODIFICATION
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+model BookingModification {
+  id                String   @id @default(uuid()) @db.Uuid
+  bookingId         String   @db.Uuid
+  booking           Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  previousCheckIn   DateTime @db.Date
+  previousCheckOut  DateTime @db.Date
+  previousGuestsCount Int
+  newCheckIn        DateTime @db.Date
+  newCheckOut       DateTime @db.Date
+  newGuestsCount    Int
+  previousTotal     Decimal  @db.Decimal(12, 2)
+  newTotal          Decimal  @db.Decimal(12, 2)
+  reason            String?  @db.Text
+  requestedAt       DateTime @default(now())
+  approvedAt        DateTime?
+  approvedBy        String?  @db.Uuid
+  status            String   @default("PENDING") // PENDING, APPROVED, REJECTED
+
+  @@index([bookingId])
+  @@map("booking_modifications")
 }

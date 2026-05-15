@@ -72,7 +72,7 @@ export class MessagesService {
     const items = hasMore ? conversations.slice(0, n) : conversations;
 
     return {
-      data: items.map((c) => ({
+      data: items.map((c: any) => ({
         ...c,
         unreadCount: c.ownerId === userId ? c.ownerUnreadCount : c.participantUnreadCount,
       })),

@@ -91,4 +91,36 @@ export class MessagesGateway implements OnGatewayConnection, OnGatewayDisconnect
   handleJoinConversation(@ConnectedSocket() client: Socket, @MessageBody() conversationId: string) {
     client.join(`conversation:${conversationId}`);
   }
+
+  @SubscribeMessage('typing')
+  handleTyping(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: { conversationId: string; isTyping: boolean },
+  ) {
+    const user = (client as any).user;
+    if (!user) return;
+
+    client.to(`conversation:${data.conversationId}`).emit('typing', {
+      userId: user.sub,
+      conversationId: data.conversationId,
+      isTyping: data.isTyping,
+    });
+  }
+
+  @SubscribeMessage('mark:read')
+  async handleMarkRead(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: { conversationId: string },
+  ) {
+    const user = (client as any).user;
+    if (!user) return;
+
+    await this.messagesService.markAsRead(data.conversationId, user.sub);
+
+    this.server.to(`conversation:${data.conversationId}`).emit('mark:read', {
+      userId: user.sub,
+      conversationId: data.conversationId,
+      readAt: new Date(),
+    });
+  }
 }

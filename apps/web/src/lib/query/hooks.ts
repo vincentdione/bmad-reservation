@@ -220,7 +220,22 @@ export function useCreateReview() {
 export function useConversations() {
   return useQuery({
     queryKey: ['conversations'],
-    queryFn: () => api.get<Conversation[]>('/messages/conversations'),
+    queryFn: () => api.get<any[]>('/messages/conversations'),
+  });
+}
+
+export function useConversationMessages(conversationId: string) {
+  return useQuery({
+    queryKey: ['messages', conversationId],
+    queryFn: () => api.get<any>(`/messages/conversations/${conversationId}`),
+    enabled: !!conversationId,
+  });
+}
+
+export function useHostBookings() {
+  return useQuery({
+    queryKey: ['bookings', 'host'],
+    queryFn: () => api.get<any[]>('/bookings/host'),
   });
 }
 
@@ -330,6 +345,37 @@ export function useMarkAllRead() {
   });
 }
 
+// ─── Checkout ──────────────────────────────────────────
+
+export function useCheckoutData(params: {
+  propertyId: string;
+  checkIn: string;
+  checkOut: string;
+  guestsCount: number;
+}) {
+  return useQuery({
+    queryKey: ['checkout', params],
+    queryFn: () => api.get<any>('/bookings/checkout-data', params as any),
+    enabled: !!params.propertyId && !!params.checkIn && !!params.checkOut,
+  });
+}
+
+export function useCreateCheckout() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: {
+      propertyId: string;
+      checkIn: string;
+      checkOut: string;
+      guestsCount: number;
+      paymentMethod: string;
+    }) => api.post<any>('/bookings/checkout', data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['bookings'] });
+    },
+  });
+}
+
 // ─── Media ─────────────────────────────────────────────
 
 export function useUploadMedia() {
@@ -353,5 +399,12 @@ export function useDeleteMedia() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['properties'] });
     },
+  });
+}
+
+export function useAdminStats() {
+  return useQuery({
+    queryKey: ['admin', 'stats'],
+    queryFn: () => api.get<any>('/admin/stats'),
   });
 }

@@ -10,8 +10,8 @@ export class AdminController {
 
   // ─── Stats ──────────────────────────────────────────
   @Get('stats')
-  getStats() {
-    return this.adminService.getStats();
+  getDashboardStats() {
+    return this.adminService.getDashboardStats();
   }
 
   // ─── Users ──────────────────────────────────────────

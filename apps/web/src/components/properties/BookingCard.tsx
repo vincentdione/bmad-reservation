@@ -2,7 +2,6 @@
 
 import { useState, useMemo, useEffect } from 'react';
 import { useAuthStore } from '@/stores/auth';
-import { useCreateBooking } from '@/lib/query';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -35,8 +34,6 @@ export function BookingCard({ property }: BookingCardProps) {
   const { addToast } = useToast();
   const [isHydrated, setIsHydrated] = useState(false);
   useEffect(() => { setIsHydrated(true); }, []);
-  const createBooking = useCreateBooking();
-
   const today = formatDate(new Date());
   const [checkIn, setCheckIn] = useState('');
   const [checkOut, setCheckOut] = useState('');
@@ -59,7 +56,7 @@ export function BookingCard({ property }: BookingCardProps) {
     return { basePrice, nightlyTotal, cleaningFee, serviceFee, total };
   }, [nights, property]);
 
-  const handleSubmit = async () => {
+  const handleSubmit = () => {
     if (!isAuthenticated) {
       router.push('/login?redirect=' + encodeURIComponent(`/properties/${property.slug}`));
       return;
@@ -70,18 +67,13 @@ export function BookingCard({ property }: BookingCardProps) {
       return;
     }
 
-    try {
-      await createBooking.mutateAsync({
-        propertyId: property.id,
-        checkIn,
-        checkOut,
-        guests,
-      });
-      addToast({ type: 'success', title: 'Réservation confirmée !' });
-      router.push('/dashboard/bookings');
-    } catch (err: any) {
-      addToast({ type: 'error', title: 'Erreur', message: err.message || 'Impossible de réserver' });
-    }
+    const params = new URLSearchParams({
+      propertyId: property.id,
+      checkIn,
+      checkOut,
+      guests: String(guests),
+    });
+    router.push(`/checkout?${params.toString()}`);
   };
 
   return (
@@ -154,9 +146,8 @@ export function BookingCard({ property }: BookingCardProps) {
         className="w-full mt-6"
         size="lg"
         onClick={handleSubmit}
-        disabled={createBooking.isPending}
       >
-        {createBooking.isPending ? <Spinner size="sm" /> : 'Réserver'}
+        Réserver
       </Button>
 
       {isHydrated && !isAuthenticated && (
